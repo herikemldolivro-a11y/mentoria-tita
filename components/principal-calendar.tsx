@@ -66,13 +66,35 @@ type CalendarActivity =
       title: string;
       eyebrow: string;
       leveling: PrincipalLeveling;
-    };
+    
+  | {
+      kind: "desafio-review";
+      id: string;
+      date: string;
+      completed: boolean;
+      subject: string;
+      title: string;
+      eyebrow: string;
+      dayNo: number;
+    }
+  | {
+      kind: "desafio-notebook";
+      id: string;
+      date: string;
+      completed: boolean;
+      subject: string;
+      title: string;
+      eyebrow: string;
+      dayNo: number;
+    }
+};
 
 export function PrincipalCalendar({ compact = false }: { compact?: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const handledPrefill = useRef(false);
   const [hub, setHub] = useState<PrincipalCalendarHub | null>(null);
+  const [calendarLoading, setCalendarLoading] = useState(true);
   const [month, setMonth] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -118,8 +140,20 @@ export function PrincipalCalendar({ compact = false }: { compact?: boolean }) {
   }
 
   async function refresh() {
-    const data = await loadPrincipalCalendarHub();
-    setHub(data);
+    setCalendarLoading(true);
+    try {
+      const data = await loadPrincipalCalendarHub();
+      setHub(data);
+      setMessage(null);
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? `Não foi possível carregar o calendário: ${error.message}`
+          : "Não foi possível carregar o calendário.",
+      );
+    } finally {
+      setCalendarLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -270,8 +304,25 @@ export function PrincipalCalendar({ compact = false }: { compact?: boolean }) {
 
   if (!hub) {
     return (
-      <div className="mx-auto grid min-h-72 w-full max-w-[1460px] place-items-center rounded-[28px] border border-[var(--border)] bg-[var(--surface)] text-sm text-[var(--muted)]">
-        Carregando calendário...
+      <div className="mx-auto flex min-h-72 w-full max-w-[1460px] flex-col items-center justify-center gap-3 rounded-[28px] border border-[var(--border)] bg-[var(--surface)] px-6 text-center text-sm text-[var(--muted)]">
+        {calendarLoading ? (
+          <span>Carregando calendário...</span>
+        ) : (
+          <>
+            <CircleAlert size={22} className="text-amber-300" />
+            <strong className="text-white">Não foi possível carregar o calendário.</strong>
+            <span className="max-w-2xl text-xs text-amber-200/80">
+              {message ?? "Verifique sua conexão e tente novamente."}
+            </span>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="mt-2 rounded-xl border border-violet-300/35 bg-violet-300/10 px-5 py-3 text-[10px] font-black tracking-[.12em] text-violet-100 transition hover:bg-violet-300/20"
+            >
+              TENTAR NOVAMENTE
+            </button>
+          </>
+        )}
       </div>
     );
   }
@@ -283,9 +334,9 @@ export function PrincipalCalendar({ compact = false }: { compact?: boolean }) {
   const monthPrefix = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
   const monthActivities = activities.filter((item) => item.date.startsWith(monthPrefix));
   const completedTotal = activities.filter((item) => item.completed).length;
-  const pendingRevisions = hub.revisions.filter(
-    (item) => item.scheduled_for && item.status !== "completed",
-  ).length;
+  const pendingRevisions =
+    hub.revisions.filter((item) => item.scheduled_for && item.status !== "completed").length +
+    (hub.desafio_tita?.reviews ?? []).filter((item) => !item.completed).length;
   const activeDays = new Set(monthActivities.map((item) => item.date)).size;
   const selectedActivities = selectedDate
     ? activitiesByDate.get(selectedDate) ?? []
@@ -305,6 +356,16 @@ export function PrincipalCalendar({ compact = false }: { compact?: boolean }) {
 
     if (activity.kind === "notebook") {
       router.push(`/caderno/${activity.notebook.notebook_id}`);
+      return;
+    }
+
+    if (activity.kind === "desafio-review") {
+      router.push(`/desafio-tita?dia=${activity.dayNo}&modo=revisao`);
+      return;
+    }
+
+    if (activity.kind === "desafio-notebook") {
+      router.push(`/desafio-tita?dia=${activity.dayNo}&modo=caderno`);
       return;
     }
 
@@ -711,7 +772,9 @@ function DayActivitiesModal({
 }) {
   const completed = activities.filter((item) => item.completed).length;
   const pending = activities.length - completed;
-  const revisions = activities.filter((item) => item.kind === "revision").length;
+  const revisions = activities.filter(
+    (item) => item.kind === "revision" || item.kind === "desafio-review",
+  ).length;
   const completionPercent = activities.length
     ? Math.round((completed / activities.length) * 100)
     : 0;
@@ -929,7 +992,13 @@ function DayActivityRow({
                 : "border-violet-300/25 bg-violet-300/[.08] text-violet-200"
             }`}
           >
-            {completed ? "CONCLUÍDA" : activity.kind === "revision" ? "REVISÃO" : "PENDENTE"}
+            {completed
+              ? "CONCLUÍDA"
+              : activity.kind === "revision" || activity.kind === "desafio-review"
+                ? "REVISÃO"
+                : activity.kind === "notebook" || activity.kind === "desafio-notebook"
+                  ? "CADERNO"
+                  : "PENDENTE"}
           </span>
         </div>
         <span className="mt-1 block truncate text-[11px] text-white/62">
@@ -954,8 +1023,11 @@ function ActivityIcon({
   if (activity.kind === "revision") {
     return <Sparkles size={15} className={className} />;
   }
-  if (activity.kind === "notebook") {
+  if (activity.kind === "notebook" || activity.kind === "desafio-notebook") {
     return <NotebookPen size={15} className={className} />;
+  }
+  if (activity.kind === "desafio-review") {
+    return <Sparkles size={15} className={className} />;
   }
   return <Medal size={15} className={className} />;
 }
@@ -1000,13 +1072,48 @@ function buildActivities(hub: PrincipalCalendarHub): CalendarActivity[] {
       leveling: item,
     }));
 
+
+  const desafioReviews: CalendarActivity[] = (hub.desafio_tita?.reviews ?? [])
+    .filter((item) => Boolean(item.scheduled_for))
+    .map((item) => {
+      const day = String(item.day_no).padStart(2, "0");
+      return {
+        kind: "desafio-review" as const,
+        id: `desafio-review-${item.day_no}`,
+        date: item.scheduled_for.slice(0, 10),
+        completed: item.completed,
+        subject: "DESAFIO TITÃ",
+        title: `Questões selecionadas do dia ${day}`,
+        eyebrow: `DESAFIO · REVISÃO ${day}`,
+        dayNo: item.day_no,
+      };
+    });
+
+  const desafioNotebooks: CalendarActivity[] = (hub.desafio_tita?.notebooks ?? [])
+    .filter((item) => Boolean(item.scheduled_for) && Number(item.card_count ?? 0) > 0)
+    .map((item) => {
+      const day = String(item.day_no).padStart(2, "0");
+      return {
+        kind: "desafio-notebook" as const,
+        id: `desafio-notebook-${item.day_no}`,
+        date: item.scheduled_for.slice(0, 10),
+        completed: item.completed,
+        subject: "DESAFIO TITÃ",
+        title: `${item.card_count ?? 0} flashcards · dia ${day}`,
+        eyebrow: `DESAFIO · CADERNO ${day}`,
+        dayNo: item.day_no,
+      };
+    });
+
   const order: Record<CalendarActivity["kind"], number> = {
     revision: 0,
-    notebook: 1,
-    leveling: 2,
+    "desafio-review": 1,
+    notebook: 2,
+    "desafio-notebook": 3,
+    leveling: 4,
   };
 
-  return [...revisions, ...notebooks, ...levelings].sort((a, b) => {
+  return [...revisions, ...desafioReviews, ...notebooks, ...desafioNotebooks, ...levelings].sort((a, b) => {
     const byDate = a.date.localeCompare(b.date);
     if (byDate !== 0) return byDate;
     return order[a.kind] - order[b.kind];
