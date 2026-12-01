@@ -216,7 +216,7 @@ if ($cal.Contains($pendingOld) -and $cal -notmatch 'hub\.desafio_tita\.reviews\.
 # Todas as verificacoes ocorrem antes de qualquer escrita.
 $checks = @(
   ($lib -match 'export type DesafioTitaCalendarEntry'),
-  ($lib -match 'desafio_tita:\s*DesafioTitaCalendar'),
+  ($lib -match 'desafio_tita\??:\s*DesafioTitaCalendar'),
   ($lib -match 'desafio_tita:\s*result\?\.desafio_tita'),
   ($cal -match 'kind:\s*"desafio-review"' -and $cal -match 'kind:\s*"desafio-notebook"'),
   ($cal -match 'modo=revisao'),
