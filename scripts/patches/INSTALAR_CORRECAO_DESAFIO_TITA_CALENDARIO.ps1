@@ -345,7 +345,7 @@ if (introduced.length) {
   process.exit(1);
 }
 console.log("TYPECHECK OK: nenhum erro novo (" + baseline.length + " preexistentes, " + candidate.length + " apos o patch).");
-'@'@
+'@
 $nodeStatus = 1
 try {
   [IO.File]::WriteAllText($testLib,$lib,[Text.UTF8Encoding]::new($false))
