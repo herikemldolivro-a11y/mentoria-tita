@@ -71,12 +71,26 @@ export type LevelingDailyLimitInfo = {
   message: string | null;
 };
 
+export type DesafioTitaCalendarEntry = {
+  day_no: number;
+  scheduled_for: string;
+  completed: boolean;
+  completed_at: string | null;
+  card_count?: number;
+};
+
+export type DesafioTitaCalendar = {
+  reviews: DesafioTitaCalendarEntry[];
+  notebooks: DesafioTitaCalendarEntry[];
+};
+
 export type PrincipalCalendarHub = {
   taxonomy: PrincipalTaxonomyRow[];
   revisions: PrincipalRevision[];
   levelings: PrincipalLeveling[];
   notebooks: PrincipalNotebookReview[];
   leveling_daily_limit: LevelingDailyLimitInfo;
+  desafio_tita: DesafioTitaCalendar;
 };
 
 export async function loadPrincipalCalendarHub() {
@@ -90,6 +104,10 @@ export async function loadPrincipalCalendarHub() {
     levelings: result?.levelings ?? [],
     leveling_daily_limit: result?.leveling_daily_limit ?? { limit: 5, today_count: 0, shifted_total: 0, message: null },
     notebooks: result?.notebooks ?? [],
+    desafio_tita: {
+      reviews: result?.desafio_tita?.reviews ?? [],
+      notebooks: result?.desafio_tita?.notebooks ?? [],
+    },
   } satisfies PrincipalCalendarHub;
 }
 
