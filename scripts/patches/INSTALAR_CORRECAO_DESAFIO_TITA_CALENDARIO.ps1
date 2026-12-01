@@ -228,10 +228,11 @@ if ($cal.Contains($pendingOld) -and $cal -notmatch 'hub\.desafio_tita\.reviews\.
 }
 
 # Todas as verificacoes ocorrem antes de qualquer escrita.
+$hubTypeValidation = [regex]::Match($lib,'(?s)export type PrincipalCalendarHub\s*=\s*\{.*?\n\};')
 $checks = @(
   ($lib -match 'export type DesafioTitaCalendarEntry'),
   ($lib -match 'desafio_tita\??:\s*DesafioTitaCalendar'),
-  ($hm.Value -match '\bdesafio_tita\??\s*:\s*DesafioTitaCalendar;'),
+  ($hubTypeValidation.Success -and $hubTypeValidation.Value -match '\bdesafio_tita\??\s*:\s*DesafioTitaCalendar;'),
   ($lib -match 'desafio_tita:\s*result\?\.desafio_tita'),
   ($cal -match 'kind:\s*"desafio-review"' -and $cal -match 'kind:\s*"desafio-notebook"'),
   ($cal -match 'modo=revisao'),
