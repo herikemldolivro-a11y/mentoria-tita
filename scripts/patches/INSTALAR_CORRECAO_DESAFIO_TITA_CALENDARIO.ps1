@@ -373,8 +373,21 @@ Copy-Item $calPath (Join-Path $backup "principal-calendar.tsx") -Force
 
 if ($libNL -eq $CRLF) { $lib = $lib.Replace($LF,$CRLF) }
 if ($calNL -eq $CRLF) { $cal = $cal.Replace($LF,$CRLF) }
-[IO.File]::WriteAllText($libPath,$lib,[Text.UTF8Encoding]::new($false))
-[IO.File]::WriteAllText($calPath,$cal,[Text.UTF8Encoding]::new($false))
+try {
+  [IO.File]::WriteAllText($libPath,$lib,[Text.UTF8Encoding]::new($false))
+  [IO.File]::WriteAllText($calPath,$cal,[Text.UTF8Encoding]::new($false))
+}
+catch {
+  try {
+    Copy-Item (Join-Path $backup "principal-calendar-system.ts") $libPath -Force
+    Copy-Item (Join-Path $backup "principal-calendar.tsx") $calPath -Force
+    Write-Host "Falha ao gravar. Os dois arquivos originais foram restaurados pelo backup." -ForegroundColor Yellow
+  }
+  catch {
+    Write-Host "ATENCAO: confira o backup manualmente em $backup" -ForegroundColor Red
+  }
+  throw
+}
 
 Write-Host ""
 Write-Host "CORRECAO APLICADA COM SUCESSO." -ForegroundColor Green
