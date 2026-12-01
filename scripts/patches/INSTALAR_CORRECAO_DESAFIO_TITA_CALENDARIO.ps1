@@ -263,33 +263,89 @@ try {
   console.error("ERRO: pacote TypeScript nao encontrado no projeto.");
   process.exit(2);
 }
-let failed = false;
-for (const file of process.argv.slice(2)) {
-  const source = fs.readFileSync(file, "utf8");
-  const result = ts.transpileModule(source, {
-    reportDiagnostics: true,
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2022,
-      module: ts.ModuleKind.ESNext,
-      jsx: ts.JsxEmit.Preserve,
-      isolatedModules: true
-    }
+const root = process.cwd();
+const configPath = ts.findConfigFile(root, ts.sys.fileExists, "tsconfig.json");
+if (!configPath) {
+  console.error("ERRO: tsconfig.json nao encontrado.");
+  process.exit(2);
+}
+const config = ts.readConfigFile(configPath, ts.sys.readFile);
+if (config.error) {
+  console.error(ts.flattenDiagnosticMessageText(config.error.messageText, "\\n"));
+  process.exit(2);
+}
+const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(configPath), {}, configPath);
+if (parsed.errors.length) {
+  for (const item of parsed.errors) console.error(ts.flattenDiagnosticMessageText(item.messageText, "\\n"));
+  process.exit(2);
+}
+const candidateLib = fs.readFileSync(process.argv[2], "utf8");
+const candidateCalendar = fs.readFileSync(process.argv[3], "utf8");
+const libPath = path.resolve(root, "lib/principal-calendar-system.ts").toLowerCase();
+const calendarPath = path.resolve(root, "components/principal-calendar.tsx").toLowerCase();
+
+function diagnosticsFor(useCandidate) {
+  const host = ts.createCompilerHost(parsed.options);
+  if (useCandidate) {
+    const originalGetSourceFile = host.getSourceFile.bind(host);
+    host.getSourceFile = (fileName, languageVersion, onError, shouldCreateNewSourceFile) => {
+      const key = path.resolve(fileName).toLowerCase();
+      let source;
+      if (key === libPath) source = candidateLib;
+      else if (key === calendarPath) source = candidateCalendar;
+      if (source !== undefined) {
+        return ts.createSourceFile(
+          fileName,
+          source,
+          languageVersion,
+          true,
+          ts.getScriptKindFromFileName(fileName)
+        );
+      }
+      return originalGetSourceFile(fileName, languageVersion, onError, shouldCreateNewSourceFile);
+    };
+  }
+  const program = ts.createProgram({
+    rootNames: parsed.fileNames,
+    options: parsed.options,
+    projectReferences: parsed.projectReferences,
+    host
   });
-  const errors = (result.diagnostics || []).filter(
+  return ts.getPreEmitDiagnostics(program).filter(
     (item) => item.category === ts.DiagnosticCategory.Error
   );
-  if (errors.length) {
-    failed = true;
-    for (const item of errors) {
-      console.error(ts.flattenDiagnosticMessageText(item.messageText, "\\n"));
-    }
-    console.error("ERRO DE SINTAXE: " + path.basename(file));
-  } else {
-    console.log("SINTAXE OK: " + path.basename(file));
-  }
 }
-process.exit(failed ? 1 : 0);
-'@
+function signature(item) {
+  const file = item.file ? path.relative(root, item.file.fileName).replace(/\\/g, "/").toLowerCase() : "<global>";
+  const message = ts.flattenDiagnosticMessageText(item.messageText, " ");
+  return file + "|" + item.code + "|" + message;
+}
+const baseline = diagnosticsFor(false);
+const candidate = diagnosticsFor(true);
+const remaining = new Map();
+for (const item of baseline) {
+  const key = signature(item);
+  remaining.set(key, (remaining.get(key) || 0) + 1);
+}
+const introduced = [];
+for (const item of candidate) {
+  const key = signature(item);
+  const count = remaining.get(key) || 0;
+  if (count > 0) remaining.set(key, count - 1);
+  else introduced.push(item);
+}
+if (introduced.length) {
+  console.error("NOVOS ERROS DE TYPESCRIPT DETECTADOS:");
+  for (const item of introduced.slice(0, 20)) {
+    const location = item.file && item.start !== undefined
+      ? item.file.fileName + ":" + item.file.getLineAndCharacterOfPosition(item.start).line
+      : "";
+    console.error(location + " TS" + item.code + ": " + ts.flattenDiagnosticMessageText(item.messageText, " "));
+  }
+  process.exit(1);
+}
+console.log("TYPECHECK OK: nenhum erro novo (" + baseline.length + " preexistentes, " + candidate.length + " apos o patch).");
+'@'@
 $nodeStatus = 1
 try {
   [IO.File]::WriteAllText($testLib,$lib,[Text.UTF8Encoding]::new($false))
