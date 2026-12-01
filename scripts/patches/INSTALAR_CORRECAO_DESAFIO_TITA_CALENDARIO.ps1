@@ -241,7 +241,68 @@ for ($i = 0; $i -lt $checks.Count; $i++) {
     Write-Host ("FALHOU: " + $checkNames[$i]) -ForegroundColor Red
   }
 }
+
 if (@($checks | Where-Object { !$_ }).Count -gt 0) { Fail "A validacao final nao passou; nenhum arquivo foi gravado." }
+
+# Analise sintatica TypeScript/TSX dos dois arquivos candidatos, ainda sem gravar no projeto.
+if (!(Get-Command node -ErrorAction SilentlyContinue)) {
+  Fail "Node.js nao foi encontrado; nenhum arquivo foi alterado."
+}
+$testDir = Join-Path $env:TEMP ("tita-desafio-calendar-test-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $testDir -Force | Out-Null
+$testLib = Join-Path $testDir "principal-calendar-system.ts"
+$testCal = Join-Path $testDir "principal-calendar.tsx"
+$testJs = Join-Path $testDir "validar-typescript.cjs"
+$nodeValidator = @'
+const fs = require("node:fs");
+const path = require("node:path");
+let ts;
+try {
+  ts = require(require.resolve("typescript", { paths: [process.cwd()] }));
+} catch {
+  console.error("ERRO: pacote TypeScript nao encontrado no projeto.");
+  process.exit(2);
+}
+let failed = false;
+for (const file of process.argv.slice(2)) {
+  const source = fs.readFileSync(file, "utf8");
+  const result = ts.transpileModule(source, {
+    reportDiagnostics: true,
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2022,
+      module: ts.ModuleKind.ESNext,
+      jsx: ts.JsxEmit.Preserve,
+      isolatedModules: true
+    }
+  });
+  const errors = (result.diagnostics || []).filter(
+    (item) => item.category === ts.DiagnosticCategory.Error
+  );
+  if (errors.length) {
+    failed = true;
+    for (const item of errors) {
+      console.error(ts.flattenDiagnosticMessageText(item.messageText, "\\n"));
+    }
+    console.error("ERRO DE SINTAXE: " + path.basename(file));
+  } else {
+    console.log("SINTAXE OK: " + path.basename(file));
+  }
+}
+process.exit(failed ? 1 : 0);
+'@
+$nodeStatus = 1
+try {
+  [IO.File]::WriteAllText($testLib,$lib,[Text.UTF8Encoding]::new($false))
+  [IO.File]::WriteAllText($testCal,$cal,[Text.UTF8Encoding]::new($false))
+  [IO.File]::WriteAllText($testJs,$nodeValidator,[Text.UTF8Encoding]::new($false))
+  & node $testJs $testLib $testCal
+  $nodeStatus = $LASTEXITCODE
+}
+finally {
+  Remove-Item $testDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($nodeStatus -ne 0) { Fail "O teste de sintaxe TypeScript falhou; nenhum arquivo foi gravado." }
+
 
 if ($lib -eq $libOriginal.Replace($CRLF,$LF) -and $cal -eq $calOriginal.Replace($CRLF,$LF)) {
   Write-Host "A integracao ja estava aplicada. Nenhum arquivo precisou ser alterado." -ForegroundColor Green
