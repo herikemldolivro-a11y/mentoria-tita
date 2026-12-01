@@ -193,10 +193,24 @@ if ($orderMatch.Value -notmatch '"desafio-review"') {
 '@
   $cal = $cal.Remove($orderMatch.Index,$orderMatch.Length).Insert($orderMatch.Index,$orderNew)
 }
-$returnOld = 'return [...revisions, ...notebooks, ...levelings].sort((a, b) => {'
-if ($cal.Contains($returnOld)) {
+# Localiza o retorno real dentro de buildActivities, tolerando espacos e quebras de linha.
+$buildStart = $cal.IndexOf("function buildActivities(")
+$groupStart = if ($buildStart -ge 0) { $cal.IndexOf("function groupActivitiesByDate", $buildStart) } else { -1 }
+if ($buildStart -lt 0 -or $groupStart -lt 0) {
+  Fail "Nao localizei os limites da funcao buildActivities para integrar os eventos."
+}
+$buildBody = $cal.Substring($buildStart, $groupStart - $buildStart)
+$returnPattern = 'return\s+\[[^\]]*\.\.\.revisions[^\]]*\.\.\.notebooks[^\]]*\.\.\.levelings[^\]]*\]\s*\.sort\s*\(\s*\(\s*a\s*,\s*b\s*\)\s*=>\s*\{'
+$returnMatch = [regex]::Match($buildBody, $returnPattern)
+$hasChallengeReturn = $buildBody -match '\.\.\.desafioReviews' -and $buildBody -match '\.\.\.desafioNotebooks'
+if (!$hasChallengeReturn) {
+  if (!$returnMatch.Success) {
+    $returnLines = ($buildBody -split $LF | Where-Object { $_ -match 'return|\.\.\.revisions|\.\.\.notebooks|\.\.\.levelings' }) -join " | "
+    Fail ("Nao localizei o retorno de buildActivities. Trecho encontrado: " + $returnLines)
+  }
+  $absoluteReturnStart = $buildStart + $returnMatch.Index
   $returnNew = 'return [...revisions, ...desafioReviews, ...notebooks, ...desafioNotebooks, ...levelings].sort((a, b) => {'
-  $cal = ReplaceOnce $cal $returnOld $returnNew "inclusao dos eventos na grade"
+  $cal = $cal.Substring(0, $absoluteReturnStart) + $returnNew + $cal.Substring($absoluteReturnStart + $returnMatch.Length)
 }
 
 $pendingOld = @'
@@ -217,7 +231,7 @@ if ($cal.Contains($pendingOld) -and $cal -notmatch 'hub\.desafio_tita\.reviews\.
 $checks = @(
   ($lib -match 'export type DesafioTitaCalendarEntry'),
   ($lib -match 'desafio_tita\??:\s*DesafioTitaCalendar'),
-  ($lib -match 'leveling_daily_limit:\s*LevelingDailyLimitInfo;\s*\r?\n\s*desafio_tita\?:\s*DesafioTitaCalendar;'),
+  ($hm.Value -match '\bdesafio_tita\??\s*:\s*DesafioTitaCalendar;'),
   ($lib -match 'desafio_tita:\s*result\?\.desafio_tita'),
   ($cal -match 'kind:\s*"desafio-review"' -and $cal -match 'kind:\s*"desafio-notebook"'),
   ($cal -match 'modo=revisao'),
