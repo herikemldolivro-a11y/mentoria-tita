@@ -53,7 +53,7 @@ export type DesafioTitaCalendar = {
 }
 $hm = [regex]::Match($lib,'(?s)export type PrincipalCalendarHub\s*=\s*\{.*?\n\};')
 if (!$hm.Success) { Fail "Declaracao PrincipalCalendarHub em formato inesperado." }
-if ($hm.Value -notmatch '\bdesafio_tita\s*:') {
+if ($hm.Value -notmatch '\bdesafio_tita\??\s*:') {
   $hb = $hm.Value.Substring(0,$hm.Value.Length - 3) + $LF + "  desafio_tita?: DesafioTitaCalendar;" + $LF + "};"
   $lib = $lib.Remove($hm.Index,$hm.Length).Insert($hm.Index,$hb)
 }
