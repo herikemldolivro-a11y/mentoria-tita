@@ -54,7 +54,7 @@ export type DesafioTitaCalendar = {
 $hm = [regex]::Match($lib,'(?s)export type PrincipalCalendarHub\s*=\s*\{.*?\n\};')
 if (!$hm.Success) { Fail "Declaracao PrincipalCalendarHub em formato inesperado." }
 if ($hm.Value -notmatch '\bdesafio_tita\s*:') {
-  $hb = $hm.Value.Substring(0,$hm.Value.Length - 3) + "  desafio_tita?: DesafioTitaCalendar;" + $LF + "};"
+  $hb = $hm.Value.Substring(0,$hm.Value.Length - 3) + $LF + "  desafio_tita?: DesafioTitaCalendar;" + $LF + "};"
   $lib = $lib.Remove($hm.Index,$hm.Length).Insert($hm.Index,$hb)
 }
 if ($lib -notmatch 'desafio_tita:\s*result\?\.desafio_tita') {
@@ -217,6 +217,7 @@ if ($cal.Contains($pendingOld) -and $cal -notmatch 'hub\.desafio_tita\.reviews\.
 $checks = @(
   ($lib -match 'export type DesafioTitaCalendarEntry'),
   ($lib -match 'desafio_tita\??:\s*DesafioTitaCalendar'),
+  ($lib -match 'leveling_daily_limit:\s*LevelingDailyLimitInfo;\s*\r?\n\s*desafio_tita\?:\s*DesafioTitaCalendar;'),
   ($lib -match 'desafio_tita:\s*result\?\.desafio_tita'),
   ($cal -match 'kind:\s*"desafio-review"' -and $cal -match 'kind:\s*"desafio-notebook"'),
   ($cal -match 'modo=revisao'),
@@ -225,7 +226,8 @@ $checks = @(
 )
 $checkNames = @(
   "tipo do feed",
-  "feed opcional no hub",
+  "campo opcional do hub",
+  "campo do hub em linha separada",
   "carregamento do feed",
   "tipos de atividade",
   "link de revisao",
