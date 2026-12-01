@@ -1,0 +1,253 @@
+$ErrorActionPreference = "Stop"
+$LF = [string][char]10
+$CRLF = ([string][char]13) + $LF
+
+function Fail([string]$Message) {
+  Write-Host $Message -ForegroundColor Red
+  Write-Host "Nenhum arquivo foi alterado." -ForegroundColor Yellow
+  throw $Message
+}
+function ReplaceOnce([string]$Text, [string]$Anchor, [string]$Replacement, [string]$Label) {
+  $count = 0; $at = 0
+  while (($i = $Text.IndexOf($Anchor, $at, [StringComparison]::Ordinal)) -ge 0) {
+    $count++; $at = $i + $Anchor.Length
+  }
+  if ($count -ne 1) { Fail "Falha em '$Label': encontrei $count ancoras; esperava 1." }
+  return $Text.Replace($Anchor, $Replacement)
+}
+
+$root = (Get-Location).Path
+$libPath = Join-Path $root "lib\principal-calendar-system.ts"
+$calPath = Join-Path $root "components\principal-calendar.tsx"
+if (!(Test-Path $libPath) -or !(Test-Path $calPath)) {
+  Fail "Abra o PowerShell na raiz mentoria-tita. Os arquivos do calendario nao foram encontrados."
+}
+
+$libOriginal = [IO.File]::ReadAllText($libPath)
+$calOriginal = [IO.File]::ReadAllText($calPath)
+$libNL = if ($libOriginal.Contains($CRLF)) { $CRLF } else { $LF }
+$calNL = if ($calOriginal.Contains($CRLF)) { $CRLF } else { $LF }
+$lib = $libOriginal.Replace($CRLF,$LF)
+$cal = $calOriginal.Replace($CRLF,$LF)
+
+# A) Contrato do feed retornado pelo Supabase.
+if ($lib -notmatch 'export type DesafioTitaCalendarEntry\s*=') {
+  $anchor = "export type PrincipalCalendarHub = {"
+  if (($lib.Split($anchor).Length - 1) -ne 1) { Fail "Nao localizei PrincipalCalendarHub." }
+  $types = @'
+export type DesafioTitaCalendarEntry = {
+  day_no: number;
+  scheduled_for: string;
+  completed: boolean;
+  completed_at: string | null;
+  card_count?: number;
+};
+
+export type DesafioTitaCalendar = {
+  reviews: DesafioTitaCalendarEntry[];
+  notebooks: DesafioTitaCalendarEntry[];
+};
+
+'@
+  $lib = ReplaceOnce $lib $anchor ($types + $anchor) "tipos do Desafio"
+}
+$hm = [regex]::Match($lib,'(?s)export type PrincipalCalendarHub\s*=\s*\{.*?\n\};')
+if (!$hm.Success) { Fail "Declaracao PrincipalCalendarHub em formato inesperado." }
+if ($hm.Value -notmatch '\bdesafio_tita\s*:') {
+  $hb = $hm.Value.Substring(0,$hm.Value.Length - 3) + "  desafio_tita: DesafioTitaCalendar;" + $LF + "};"
+  $lib = $lib.Remove($hm.Index,$hm.Length).Insert($hm.Index,$hb)
+}
+if ($lib -notmatch 'desafio_tita:\s*result\?\.desafio_tita') {
+  $anchor = "  } satisfies PrincipalCalendarHub;"
+  $lib = ReplaceOnce $lib $anchor ("    desafio_tita: result?.desafio_tita ?? { reviews: [], notebooks: [] }," + $LF + $anchor) "leitura do feed do Desafio"
+}
+
+# B) Novas atividades na grade principal.
+$ts = $cal.IndexOf("type CalendarActivity =")
+$cs = if ($ts -ge 0) { $cal.IndexOf("export function PrincipalCalendar",$ts) } else { -1 }
+if ($ts -lt 0 -or $cs -lt 0) { Fail "Nao localizei o tipo CalendarActivity." }
+$tb = $cal.Substring($ts,$cs-$ts)
+if ($tb -notmatch 'kind:\s*"desafio-review"') {
+  $semi = $tb.LastIndexOf(";")
+  if ($semi -lt 0) { Fail "Tipo CalendarActivity sem fechamento identificavel." }
+  $extra = @'
+
+  | {
+      kind: "desafio-review";
+      id: string;
+      date: string;
+      completed: boolean;
+      subject: string;
+      title: string;
+      eyebrow: string;
+      dayNo: number;
+    }
+  | {
+      kind: "desafio-notebook";
+      id: string;
+      date: string;
+      completed: boolean;
+      subject: string;
+      title: string;
+      eyebrow: string;
+      dayNo: number;
+    }
+'@
+  $tb = $tb.Substring(0,$semi) + $extra + $tb.Substring($semi)
+  $cal = $cal.Substring(0,$ts) + $tb + $cal.Substring($cs)
+}
+
+if ($cal -notmatch 'activity\.kind === "desafio-review"') {
+  $anchor = "    void openLeveling(activity.leveling);"
+  $extra = @'
+    if (activity.kind === "desafio-review") {
+      router.push("/desafio-tita?dia=" + activity.dayNo + "&modo=revisao");
+      return;
+    }
+    if (activity.kind === "desafio-notebook") {
+      router.push("/desafio-tita?dia=" + activity.dayNo + "&modo=caderno");
+      return;
+    }
+
+'@
+  $cal = ReplaceOnce $cal $anchor ($extra + $anchor) "abertura da revisao e do caderno"
+}
+
+$anchor = 'const revisions = activities.filter((item) => item.kind === "revision").length;'
+if ($cal.Contains($anchor)) {
+  $cal = ReplaceOnce $cal $anchor 'const revisions = activities.filter((item) => item.kind === "revision" || item.kind === "desafio-review").length;' "contador de revisoes do dia"
+}
+$anchor = '{completed ? "CONCLUÍDA" : activity.kind === "revision" ? "REVISÃO" : "PENDENTE"}'
+if ($cal.Contains($anchor)) {
+  $cal = ReplaceOnce $cal $anchor '{completed ? "CONCLUÍDA" : activity.kind === "revision" || activity.kind === "desafio-review" ? "REVISÃO" : activity.kind === "desafio-notebook" ? "CADERNO" : "PENDENTE"}' "etiquetas da grade"
+}
+
+$iconOld = @'
+  if (activity.kind === "notebook") {
+    return <NotebookPen size={15} className={className} />;
+  }
+  return <Medal size={15} className={className} />;
+'@
+if ($cal.Contains($iconOld) -and $cal -notmatch 'activity\.kind === "desafio-notebook"') {
+  $iconNew = @'
+  if (activity.kind === "notebook" || activity.kind === "desafio-notebook") {
+    return <NotebookPen size={15} className={className} />;
+  }
+  if (activity.kind === "desafio-review") {
+    return <Sparkles size={15} className={className} />;
+  }
+  return <Medal size={15} className={className} />;
+'@
+  $cal = ReplaceOnce $cal $iconOld $iconNew "icones dos eventos do Desafio"
+}
+
+$anchor = '  const order: Record<CalendarActivity["kind"], number> = {'
+if ($cal -notmatch 'const desafioReviews:\s*CalendarActivity\[\]') {
+  $extra = @'
+  const desafioReviews: CalendarActivity[] = (hub.desafio_tita?.reviews ?? [])
+    .filter((item) => Boolean(item.scheduled_for))
+    .map((item) => {
+      const day = String(item.day_no).padStart(2, "0");
+      return {
+        kind: "desafio-review" as const,
+        id: "desafio-review-" + item.day_no,
+        date: item.scheduled_for,
+        completed: item.completed,
+        subject: "DESAFIO TITÃ",
+        title: "Questões selecionadas do dia " + day,
+        eyebrow: "DESAFIO · REVISÃO " + day,
+        dayNo: item.day_no,
+      };
+    });
+
+  const desafioNotebooks: CalendarActivity[] = (hub.desafio_tita?.notebooks ?? [])
+    .filter((item) => Boolean(item.scheduled_for) && Number(item.card_count ?? 0) > 0)
+    .map((item) => {
+      const day = String(item.day_no).padStart(2, "0");
+      return {
+        kind: "desafio-notebook" as const,
+        id: "desafio-notebook-" + item.day_no,
+        date: item.scheduled_for,
+        completed: item.completed,
+        subject: "DESAFIO TITÃ",
+        title: "Flashcards do dia " + day,
+        eyebrow: "DESAFIO · CADERNO " + day,
+        dayNo: item.day_no,
+      };
+    });
+
+'@
+  $cal = ReplaceOnce $cal $anchor ($extra + $anchor) "geracao dos eventos do Desafio"
+}
+$orderOld = @'
+  const order: Record<CalendarActivity["kind"], number> = {
+    revision: 0,
+    notebook: 1,
+    leveling: 2,
+  };
+'@
+if ($cal.Contains($orderOld)) {
+  $orderNew = @'
+  const order: Record<CalendarActivity["kind"], number> = {
+    revision: 0,
+    "desafio-review": 1,
+    notebook: 2,
+    "desafio-notebook": 3,
+    leveling: 4,
+  };
+'@
+  $cal = ReplaceOnce $cal $orderOld $orderNew "ordem dos eventos"
+}
+$returnOld = 'return [...revisions, ...notebooks, ...levelings].sort((a, b) => {'
+if ($cal.Contains($returnOld)) {
+  $returnNew = 'return [...revisions, ...desafioReviews, ...notebooks, ...desafioNotebooks, ...levelings].sort((a, b) => {'
+  $cal = ReplaceOnce $cal $returnOld $returnNew "inclusao dos eventos na grade"
+}
+
+$pendingOld = @'
+  const pendingRevisions = hub.revisions.filter(
+    (item) => item.scheduled_for && item.status !== "completed",
+  ).length;
+'@
+if ($cal.Contains($pendingOld) -and $cal -notmatch 'hub\.desafio_tita\.reviews\.filter') {
+  $pendingNew = @'
+  const pendingRevisions =
+    hub.revisions.filter((item) => item.scheduled_for && item.status !== "completed").length +
+    (hub.desafio_tita?.reviews ?? []).filter((item) => !item.completed).length;
+'@
+  $cal = ReplaceOnce $cal $pendingOld $pendingNew "total de revisoes pendentes"
+}
+
+# Todas as verificacoes ocorrem antes de qualquer escrita.
+$checks = @(
+  ($lib -match 'export type DesafioTitaCalendarEntry'),
+  ($lib -match 'desafio_tita:\s*DesafioTitaCalendar'),
+  ($lib -match 'desafio_tita:\s*result\?\.desafio_tita'),
+  ($cal -match 'kind:\s*"desafio-review"' -and $cal -match 'kind:\s*"desafio-notebook"'),
+  ($cal -match 'modo=revisao'),
+  ($cal -match 'modo=caderno'),
+  ($cal -match '\.\.\.desafioReviews' -and $cal -match '\.\.\.desafioNotebooks')
+)
+if (@($checks | Where-Object { !$_ }).Count -gt 0) { Fail "A validacao final nao passou; nenhum arquivo foi gravado." }
+
+if ($lib -eq $libOriginal.Replace($CRLF,$LF) -and $cal -eq $calOriginal.Replace($CRLF,$LF)) {
+  Write-Host "A integracao ja estava aplicada. Nenhum arquivo precisou ser alterado." -ForegroundColor Green
+  exit 0
+}
+
+$stamp = Get-Date -Format "yyyyMMdd_HHmmss"
+$backup = Join-Path $root (".tita-backups\desafio-calendar-" + $stamp)
+New-Item -ItemType Directory -Path $backup -Force | Out-Null
+Copy-Item $libPath (Join-Path $backup "principal-calendar-system.ts") -Force
+Copy-Item $calPath (Join-Path $backup "principal-calendar.tsx") -Force
+
+if ($libNL -eq $CRLF) { $lib = $lib.Replace($LF,$CRLF) }
+if ($calNL -eq $CRLF) { $cal = $cal.Replace($LF,$CRLF) }
+[IO.File]::WriteAllText($libPath,$lib,[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($calPath,$cal,[Text.UTF8Encoding]::new($false))
+
+Write-Host ""
+Write-Host "CORRECAO APLICADA COM SUCESSO." -ForegroundColor Green
+Write-Host "Backup criado em: $backup" -ForegroundColor Cyan
+Write-Host "Arquivos corrigidos: lib\principal-calendar-system.ts e components\principal-calendar.tsx"
+Write-Host "Atualize o navegador com Ctrl + F5." -ForegroundColor Yellow
