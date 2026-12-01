@@ -33,7 +33,7 @@ $cal = $calOriginal.Replace($CRLF,$LF)
 # A) Contrato do feed retornado pelo Supabase.
 if ($lib -notmatch 'export type DesafioTitaCalendarEntry\s*=') {
   $anchor = "export type PrincipalCalendarHub = {"
-  if (($lib.Split($anchor).Length - 1) -ne 1) { Fail "Nao localizei PrincipalCalendarHub." }
+  if ($lib.IndexOf($anchor) -lt 0 -or $lib.IndexOf($anchor) -ne $lib.LastIndexOf($anchor)) { Fail "Nao localizei PrincipalCalendarHub de forma unica." }
   $types = @'
 export type DesafioTitaCalendarEntry = {
   day_no: number;
@@ -54,7 +54,7 @@ export type DesafioTitaCalendar = {
 $hm = [regex]::Match($lib,'(?s)export type PrincipalCalendarHub\s*=\s*\{.*?\n\};')
 if (!$hm.Success) { Fail "Declaracao PrincipalCalendarHub em formato inesperado." }
 if ($hm.Value -notmatch '\bdesafio_tita\s*:') {
-  $hb = $hm.Value.Substring(0,$hm.Value.Length - 3) + "  desafio_tita: DesafioTitaCalendar;" + $LF + "};"
+  $hb = $hm.Value.Substring(0,$hm.Value.Length - 3) + "  desafio_tita?: DesafioTitaCalendar;" + $LF + "};"
   $lib = $lib.Remove($hm.Index,$hm.Length).Insert($hm.Index,$hb)
 }
 if ($lib -notmatch 'desafio_tita:\s*result\?\.desafio_tita') {
@@ -128,7 +128,7 @@ $iconOld = @'
   }
   return <Medal size={15} className={className} />;
 '@
-if ($cal.Contains($iconOld) -and $cal -notmatch 'activity\.kind === "desafio-notebook"') {
+if ($cal.Contains($iconOld)) {
   $iconNew = @'
   if (activity.kind === "notebook" || activity.kind === "desafio-notebook") {
     return <NotebookPen size={15} className={className} />;
@@ -179,14 +179,9 @@ if ($cal -notmatch 'const desafioReviews:\s*CalendarActivity\[\]') {
 '@
   $cal = ReplaceOnce $cal $anchor ($extra + $anchor) "geracao dos eventos do Desafio"
 }
-$orderOld = @'
-  const order: Record<CalendarActivity["kind"], number> = {
-    revision: 0,
-    notebook: 1,
-    leveling: 2,
-  };
-'@
-if ($cal.Contains($orderOld)) {
+$orderMatch = [regex]::Match($cal,'(?s)const order:\s*Record<CalendarActivity\["kind"\],\s*number>\s*=\s*\{.*?\};')
+if (!$orderMatch.Success) { Fail "Nao localizei o mapa de ordenacao de atividades." }
+if ($orderMatch.Value -notmatch '"desafio-review"') {
   $orderNew = @'
   const order: Record<CalendarActivity["kind"], number> = {
     revision: 0,
@@ -196,7 +191,7 @@ if ($cal.Contains($orderOld)) {
     leveling: 4,
   };
 '@
-  $cal = ReplaceOnce $cal $orderOld $orderNew "ordem dos eventos"
+  $cal = $cal.Remove($orderMatch.Index,$orderMatch.Length).Insert($orderMatch.Index,$orderNew)
 }
 $returnOld = 'return [...revisions, ...notebooks, ...levelings].sort((a, b) => {'
 if ($cal.Contains($returnOld)) {
