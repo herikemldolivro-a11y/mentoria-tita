@@ -189,6 +189,10 @@ if ($orderMatch.Value -notmatch '"desafio-review"') {
     notebook: 2,
     "desafio-notebook": 3,
     leveling: 4,
+    simulado: 5,
+    pmsc_notebook: 6,
+    pcpe: 7,
+    "simulado-notebook": 8,
   };
 '@
   $cal = $cal.Remove($orderMatch.Index,$orderMatch.Length).Insert($orderMatch.Index,$orderNew)
