@@ -66,7 +66,7 @@ type CalendarActivity =
       title: string;
       eyebrow: string;
       leveling: PrincipalLeveling;
-    
+    }
   | {
       kind: "desafio-review";
       id: string;
