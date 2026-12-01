@@ -242,7 +242,7 @@ $checks = @(
 $checkNames = @(
   "tipo do feed",
   "campo opcional do hub",
-  "campo do hub em linha separada",
+  "campo dentro do tipo do hub",
   "carregamento do feed",
   "tipos de atividade",
   "link de revisao",
