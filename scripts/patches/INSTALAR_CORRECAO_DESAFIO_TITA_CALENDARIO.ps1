@@ -223,6 +223,22 @@ $checks = @(
   ($cal -match 'modo=caderno'),
   ($cal -match '\.\.\.desafioReviews' -and $cal -match '\.\.\.desafioNotebooks')
 )
+$checkNames = @(
+  "tipo do feed",
+  "feed opcional no hub",
+  "carregamento do feed",
+  "tipos de atividade",
+  "link de revisao",
+  "link de caderno",
+  "inclusao na grade mensal"
+)
+for ($i = 0; $i -lt $checks.Count; $i++) {
+  if ($checks[$i]) {
+    Write-Host ("OK: " + $checkNames[$i]) -ForegroundColor Green
+  } else {
+    Write-Host ("FALHOU: " + $checkNames[$i]) -ForegroundColor Red
+  }
+}
 if (@($checks | Where-Object { !$_ }).Count -gt 0) { Fail "A validacao final nao passou; nenhum arquivo foi gravado." }
 
 if ($lib -eq $libOriginal.Replace($CRLF,$LF) -and $cal -eq $calOriginal.Replace($CRLF,$LF)) {
